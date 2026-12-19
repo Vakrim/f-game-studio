@@ -2,4 +2,37 @@
 
 # f-game-studio
 
-Created in [T3 Code](https://t3.codes).
+Katalog małych gier przeglądarkowych. Każda gra to osobny folder z plikiem `index.html`. Nie ma frameworka ani budowania: wystarczy HTML, CSS i JavaScript.
+
+Strona działa pod adresem https://vakrim.github.io/f-game-studio/
+
+## Gry
+
+| Gra | Folder | Opis |
+|---|---|---|
+| Zamki | [`zamki/`](zamki/) | Strategia w czasie rzeczywistym. Trzy zamki, rycerz sterowany klawiaturą, żołnierze, łucznicy, domki i mury. Postacie to rysunki dziecka. |
+
+### Zamki: sterowanie
+
+- `WASD` lub strzałki: ruch rycerza.
+- Klik w swojego ludzika albo ramka myszą: zaznaczenie.
+- Klik w ziemię lub prawy klik: rozkaz. Jednostki idą i walczą po drodze.
+- Zaznaczony ludzik i klik w domek: ludzik chowa się w środku i zarabia szybciej.
+- Klik w swój zamek lub obozowisko: panel budowy domków i murów.
+- `Esc`: odznaczenie.
+
+Wartości jednostek, ceny i czasy są w tabeli `T` i w stałych na górze skryptu w `zamki/index.html`. Test logiki uruchomisz, otwierając `zamki/index.html?selftest`. Tytuł strony zmieni się na `SELFTEST OK`.
+
+## Uruchomienie lokalnie
+
+Otwórz `index.html` w przeglądarce. Jeśli przeglądarka blokuje obrazki z `file://`, uruchom `python3 -m http.server` w głównym folderze.
+
+## Nowa gra
+
+1. Utwórz folder, np. `moja-gra/`, z plikiem `index.html`.
+2. Dodaj kartę gry w głównym `index.html`.
+3. Wypchnij zmiany na `main`. Strona wdraża się sama.
+
+## Wdrożenie
+
+Workflow [`.github/workflows/pages.yml`](.github/workflows/pages.yml) publikuje całe repozytorium na GitHub Pages przy każdym pushu do `main`. Możesz go też uruchomić ręcznie w zakładce Actions.
