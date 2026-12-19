@@ -1,32 +1,92 @@
 <!doctype html>
 <html lang="pl">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Gry</title>
-<link rel="icon" href="assets/icon.svg">
-<style>
-html,body{margin:0;min-height:100%;background:#86c46a;font-family:"Comic Sans MS","Chalkboard SE","Marker Felt",sans-serif;color:#222}
-main{max-width:900px;margin:0 auto;padding:32px 16px}
-h1{margin:0 0 24px;font-size:40px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}
-a.card{display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px;background:#fffbe6;border:4px solid #333;border-radius:16px;color:inherit;text-decoration:none;text-align:center}
-a.card:hover,a.card:focus-visible{background:#fff;transform:rotate(-1deg)}
-a.card img{height:110px}
-a.card b{font-size:24px}
-a.card span{font-size:15px}
-</style>
-</head>
-<body>
-<main>
-  <h1>Gry</h1>
-  <div class="grid">
-    <a class="card" href="zamki/">
-      <img src="zamki/img/knight.png" alt="">
-      <b>Zamki</b>
-      <span>Zbuduj domki i mury, kup żołnierzy i zdobądź wszystkie obozowiska.</span>
-    </a>
-  </div>
-</main>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Gry</title>
+    <link rel="icon" href="assets/icon.svg" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background: #86c46a;
+        font-family:
+          "Comic Sans MS", "Chalkboard SE", "Marker Felt", sans-serif;
+        color: #222;
+      }
+      main {
+        max-width: 900px;
+        margin: 0 auto;
+        padding: 32px 16px;
+      }
+      h1 {
+        margin: 0 0 24px;
+        font-size: 40px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+        gap: 16px;
+      }
+      a.card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        padding: 16px;
+        background: #fffbe6;
+        border: 4px solid #333;
+        border-radius: 16px;
+        color: inherit;
+        text-decoration: none;
+        text-align: center;
+      }
+      a.card:hover,
+      a.card:focus-visible {
+        background: #fff;
+        transform: rotate(-1deg);
+      }
+      a.card img {
+        height: 110px;
+        max-width: 100%;
+        object-fit: contain;
+      }
+      a.card .emoji {
+        font-size: 80px;
+        line-height: 110px;
+      }
+      a.card b {
+        font-size: 24px;
+      }
+      a.card span {
+        font-size: 15px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Gry</h1>
+      <div class="grid">
+        <a class="card" href="zamki/">
+          <img src="zamki/img/knight.png" alt="" />
+          <b>Zamki</b>
+          <span
+            >Zbuduj domki i mury, kup żołnierzy i zdobądź wszystkie
+            obozowiska.</span
+          >
+        </a>
+        <a class="card" href="https://vakrim.github.io/dropithmetic/">
+          <img src="assets/dropithmetic.svg" alt="" />
+          <b>Dropithmetic</b>
+          <span>Bitwa zamków, w której wygrywa ten, kto liczy.</span>
+        </a>
+        <a class="card" href="https://vakrim.github.io/dupery-junior/">
+          <div class="emoji" aria-hidden="true">🔍</div>
+          <b>Dupery Junior</b>
+          <span>Znajdź złodzieja ciastek wśród zwierząt.</span>
+        </a>
+      </div>
+    </main>
+  </body>
 </html>

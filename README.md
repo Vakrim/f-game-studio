@@ -11,6 +11,8 @@ Strona działa pod adresem https://vakrim.github.io/f-game-studio/
 | Gra | Folder | Opis |
 |---|---|---|
 | Zamki | [`zamki/`](zamki/) | Strategia w czasie rzeczywistym. Trzy zamki, rycerz sterowany klawiaturą, żołnierze, łucznicy, domki i mury. Postacie to rysunki dziecka. |
+| Dropithmetic | [vakrim.github.io/dropithmetic](https://vakrim.github.io/dropithmetic/) | Bitwa zamków, w której wygrywa ten, kto liczy. Osobne repozytorium. |
+| Dupery Junior | [vakrim.github.io/dupery-junior](https://vakrim.github.io/dupery-junior/) | Znajdź złodzieja ciastek wśród zwierząt. Przyjazny dzieciom klon gry Dupery. Osobne repozytorium. |
 
 ### Zamki: sterowanie
 
