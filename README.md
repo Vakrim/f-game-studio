@@ -10,7 +10,7 @@ Strona działa pod adresem https://vakrim.github.io/f-game-studio/
 
 | Gra | Folder | Opis |
 |---|---|---|
-| Zamki | [`zamki/`](zamki/) | Strategia w czasie rzeczywistym. Trzy zamki, rycerz sterowany klawiaturą, żołnierze, łucznicy, domki i mury. Postacie to rysunki dziecka. |
+| Zamki | [`zamki/`](zamki/) | Strategia w czasie rzeczywistym. Pięć poziomów, od trzech do siedmiu zamków. Każdy zamek ma bohatera, ty sterujesz swoim klawiaturą. Żołnierze, łucznicy, domki i mury. Postacie to rysunki dziecka. |
 | Dropithmetic | [vakrim.github.io/dropithmetic](https://vakrim.github.io/dropithmetic/) | Bitwa zamków, w której wygrywa ten, kto liczy. Osobne repozytorium. |
 | Dupery Junior | [vakrim.github.io/dupery-junior](https://vakrim.github.io/dupery-junior/) | Znajdź złodzieja ciastek wśród zwierząt. Przyjazny dzieciom klon gry Dupery. Osobne repozytorium. |
 
@@ -22,6 +22,9 @@ Strona działa pod adresem https://vakrim.github.io/f-game-studio/
 - Zaznaczony ludzik i klik w domek: ludzik chowa się w środku i zarabia szybciej.
 - Klik w swój zamek lub obozowisko: panel budowy domków i murów.
 - `Esc`: odznaczenie.
+- Gdy twój rycerz zginie, `WASD` przesuwa widok.
+
+Przegrywasz dopiero wtedy, gdy stracisz rycerza i wszystkie zamki i obozowiska. Mury wroga nie przepuszczają jednostek w żadną stronę, własne mury przepuszczają.
 
 Wartości jednostek, ceny i czasy są w tabeli `T` i w stałych na górze skryptu w `zamki/index.html`. Test logiki uruchomisz, otwierając `zamki/index.html?selftest`. Tytuł strony zmieni się na `SELFTEST OK`.
 
