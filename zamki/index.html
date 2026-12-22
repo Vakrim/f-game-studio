@@ -78,7 +78,7 @@ const BUYABLE=['soldier','knight','archer','strong','worker','digger'],NIGHT_UNI
 const COST={straw:30,wood:60,wall:5,heal:100,cannon:160};
 // Armata: zasięg od zamku, promień i siła wybuchu, prędkość pocisku. Światło w nocy: promienie i czas flary.
 const CANNON={range:700,blast:70,dmg:25,speed:500,flare:10};
-const LIGHT={base:280,torch:150,flare:130,shell:90}, TORCH_GAP=120, LIGHT_REACH=28;
+const LIGHT={hero:150,base:280,torch:150,flare:130,shell:90}, TORCH_GAP=120, LIGHT_REACH=28;
 const HOUSE_HP={straw:1,wood:10}, WALL_HP=30, CASTLE_HP=100, CAMP_HP=50, HEAL_CD=10, HERO_HP_X=1.5;
 const START_MONEY=50, BASE_INCOME=1, EARN_OUT=2, EARN_IN=1, AI_EVERY=3.5;
 const RING_R=[105,165,225], LAYER_R=[75,135,195];
@@ -262,8 +262,9 @@ function stepShots(dt){
   G.booms=G.booms.filter(b=>(b.t-=dt)>0);G.flares=G.flares.filter(f=>(f.t-=dt)>0)}
 
 /* ---------- noc ---------- */
-// Źródła światła gracza team: zamki i obozowiska, latarnicy, zapalone pochodnie, flary i lecące pociski.
-function lights(team){const L=[];
+// Źródła światła gracza team: jego rycerz, zamki i obozowiska, latarnicy, zapalone pochodnie, flary i lecące pociski.
+function lights(team){const L=[],h=G.heroes[team];
+  if(h&&h.hp>0)L.push({x:h.x,y:h.y-20,r:LIGHT.hero});
   for(const b of G.bases)if(b.owner===team)L.push({x:b.x,y:b.y-30,r:LIGHT.base});
   for(const u of G.units)if(u.team===team&&!u.hidden&&T[u.type].light)L.push({x:u.x,y:u.y-20,r:T[u.type].light});
   for(const t of G.torches)if(t.team===team&&t.lit)L.push({x:t.x,y:t.y-30,r:LIGHT.torch});
@@ -512,7 +513,9 @@ function selfTest(){
     const tc=G.torches[0];a(!isLit(0,tc.x,tc.y-30),'unlit torch gives no light');
     const l=spawn(0,'lighter',tc.x,tc.y);stepUnit(l,.01);a(tc.lit&&isLit(0,tc.x,tc.y-30),'lighter lights torch');
     a(!isLit(1,tc.x,tc.y-30),'torch light is only for its owner');
-    a(isLit(0,G.bases[0].x,G.bases[0].y)&&!isLit(0,W/2,H/2),'own castle lit, the rest dark')}
+    a(isLit(0,G.bases[0].x,G.bases[0].y)&&!isLit(0,W/2,H/2),'own castle lit, the rest dark');
+    G.hero.x=W/2;G.hero.y=H/2;a(isLit(0,W/2,H/2)&&!isLit(1,W/2,H/2),'hero lights around himself');
+    G.hero.hp=0;a(!isLit(0,W/2,H/2),'dead hero gives no light')}
   // Armata: wybuch rani wrogów w promieniu, a w nocy cel świeci.
   {const c=G.bases[0],e=spawn(1,'soldier',c.x+200,c.y),f=spawn(1,'soldier',c.x+400,c.y);G.money[0]=COST.cannon+10;
     a(fire(c,e.x,e.y)&&G.money[0]===10,'cannon fires and costs');a(isLit(0,e.x,e.y),'night shot lights target');
