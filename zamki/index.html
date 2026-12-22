@@ -35,7 +35,7 @@ button{font:inherit;cursor:pointer}
 <body>
 <canvas id="cv"></canvas>
 <div id="top">Poziom <b id="lvl">1</b> &nbsp; Pieniądze: <b id="money">50</b></div>
-<div id="help"><b>Sterowanie</b><br>WASD lub strzałki: ruch rycerza<br>Klik w swojego ludzika albo ramka myszą: zaznacz<br>Klik w ziemię lub prawy klik: rozkaz (idą i walczą)<br>Zaznaczony ludzik + klik w domek: chowa się w środku<br>Klik w swój zamek lub obozowisko: budowa<br>Esc: odznacz<br>Rycerz zginął? WASD przesuwa widok<br><b>Przegrywasz</b>, gdy stracisz rycerza i wszystkie zamki i obozowiska</div>
+<div id="help"><b>Sterowanie</b><br>WASD lub strzałki: ruch rycerza<br>Klik w swojego ludzika albo ramka myszą: zaznacz<br>Klik w ziemię lub prawy klik: rozkaz (idą i walczą)<br>Zaznaczony ludzik + klik w domek: chowa się w środku<br>Klik w swój zamek lub obozowisko: budowa<br>Armata (w zamku): klik w cel, Esc anuluje<br>Noc: widzisz tylko to, co oświetlone<br>Esc: odznacz<br>Rycerz zginął? WASD przesuwa widok<br><b>Przegrywasz</b>, gdy stracisz rycerza i wszystkie zamki i obozowiska</div>
 <div id="hud"><div id="bp"></div><div id="shop"></div></div>
 <div id="toast"></div>
 
@@ -47,6 +47,8 @@ button{font:inherit;cursor:pointer}
   <div class="row" id="colors"></div>
   <div>Wybierz swojego rycerza (za darmo)</div>
   <div class="row" id="heroes"></div>
+  <div>Pora gry</div>
+  <div class="row" id="time"><button class="lv on" data-n="0" style="width:auto;padding:0 14px;font-size:20px">Dzień</button><button class="lv" data-n="1" style="width:auto;padding:0 14px;font-size:20px;background:#2a2f55;color:#fff">Noc</button></div>
   <button class="go" id="go">Start</button>
 </div>
 <div id="end" class="ov"><h1 id="endt"></h1><div class="row"><button class="go" id="next">Następny poziom</button><button class="go" onclick="location.reload()">Jeszcze raz</button></div></div>
@@ -64,12 +66,21 @@ const T={
   knight:{n:'Rycerz',cost:100,hp:60,dmg:10,cd:.8,sp:80,range:8,h:52,hits:1},
   archer:{n:'Łucznik',cost:150,hp:25,dmg:7,cd:1,sp:65,range:170,h:50,hits:1},
   strong:{n:'Mocny Rycerz',cost:200,hp:140,dmg:18,cd:.9,sp:70,range:8,h:84,hits:2},
-  worker:{n:'Ludzik',cost:10,hp:10,sp:60,h:38}
+  worker:{n:'Ludzik',cost:10,hp:10,sp:60,h:38,civil:1},
+  // Jednostki nocy: nie walczą, są tylko w grze nocnej.
+  lantern:{n:'Latarnik',cost:30,hp:10,sp:65,h:46,civil:1,light:170},
+  torchman:{n:'Pochodniarz',cost:11,hp:10,sp:65,h:46,civil:1},
+  lighter:{n:'Zapalacz',cost:50,hp:10,sp:65,h:46,civil:1},
+  // Kopacz niszczy tylko mury. Widzi go tylko jego gracz, wrogowie go nie atakują.
+  digger:{n:'Kopacz',cost:250,hp:40,dmg:0,cd:.8,sp:60,range:8,h:48,hits:3,wallsOnly:1,unseen:1}
 };
-const BUYABLE=['soldier','knight','archer','strong','worker'];
-const COST={straw:30,wood:60,wall:5,heal:100};
+const BUYABLE=['soldier','knight','archer','strong','worker','digger'],NIGHT_UNITS=['lantern','torchman','lighter'];
+const COST={straw:30,wood:60,wall:5,heal:100,cannon:160};
+// Armata: zasięg od zamku, promień i siła wybuchu, prędkość pocisku. Światło w nocy: promienie i czas flary.
+const CANNON={range:700,blast:70,dmg:25,speed:500,flare:10};
+const LIGHT={base:280,torch:150,flare:130,shell:90}, TORCH_GAP=120, LIGHT_REACH=28;
 const HOUSE_HP={straw:1,wood:10}, WALL_HP=30, CASTLE_HP=100, CAMP_HP=50, HEAL_CD=10, HERO_HP_X=1.5;
-const START_MONEY=50, EARN_OUT=2, EARN_IN=1, AI_EVERY=3.5;
+const START_MONEY=50, BASE_INCOME=1, EARN_OUT=2, EARN_IN=1, AI_EVERY=3.5;
 const RING_R=[105,165,225], LAYER_R=[75,135,195];
 // Poziom 1 to stara mapa. Od 4 zamków stoją one na kole, sąsiedzi ok. 1000 px od siebie.
 function layout(n){
@@ -85,23 +96,31 @@ const hyp=Math.hypot;
 
 function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function segDist(px,py,a,b){const dx=b.x-a.x,dy=b.y-a.y;let t=((px-a.x)*dx+(py-a.y)*dy)/(dx*dx+dy*dy);t=Math.max(0,Math.min(1,t));return hyp(px-a.x-t*dx,py-a.y-t*dy)}
+// Mur to koło segmentów. Pusta tablica: muru nie ma. Segment z hp 0 to dziura.
+const segN=k=>Math.round(2*Math.PI*RING_R[k]/72);
+const segAt=(k,a)=>{const n=segN(k);return((Math.round(a/(2*Math.PI)*n))%n+n)%n};
+const segAng=(k,j)=>j/segN(k)*2*Math.PI;
+// Kąt punktu, w którym odcinek (x1,y1)-(x2,y2) przecina okrąg o promieniu R wokół b.
+function crossAng(b,R,x1,y1,x2,y2){const dx=x2-x1,dy=y2-y1,fx=x1-b.x,fy=y1-b.y,A=dx*dx+dy*dy;if(!A)return Math.atan2(fy,fx);
+  const B=2*(fx*dx+fy*dy),C=fx*fx+fy*fy-R*R,D=Math.sqrt(Math.max(0,B*B-4*A*C));let t=(-B-D)/(2*A);if(t<0||t>1)t=(-B+D)/(2*A);
+  return Math.atan2(fy+t*dy,fx+t*dx)}
 function slotPos(b,i){const s=i>>2,j=i&3,a=j*Math.PI/2+Math.PI/4+s*Math.PI/4;return{x:b.x+Math.cos(a)*LAYER_R[s],y:b.y+Math.sin(a)*LAYER_R[s]}}
 
 /* ---------- tworzenie gry ---------- */
 // Każdy zamek ma bohatera. Gracz steruje swoim (G.hero), komputer wybiera losowo.
 const HEROES=['soldier','knight','archer','strong'];
-function newGame(me,heroType,level){
+function newGame(me,heroType,level,night=false){
   const n=teamsFor(level);CASTLES=layout(n);
-  G={me,n,level,t:0,units:[],bases:[],obs:[],arrows:[],sel:[],selBase:null,over:false,
-     money:Array(n).fill(START_MONEY),elim:Array(n).fill(false),healCd:0,aiT:Array.from({length:n},(_,i)=>1+i*.5),nid:1,hero:null,heroes:[]};
-  for(let i=0;i<n;i++)G.bases.push({id:i,kind:'castle',x:CASTLES[i].x,y:CASTLES[i].y,owner:i,hp:CASTLE_HP,max:CASTLE_HP,rings:[0,0,0],houses:Array(12).fill(null)});
+  G={me,n,level,night,t:0,units:[],bases:[],obs:[],arrows:[],sel:[],selBase:null,over:false,torches:[],shots:[],booms:[],flares:[],aim:null,
+     money:Array(n).fill(START_MONEY),elim:Array(n).fill(false),healCd:0,incomeT:0,aiT:Array.from({length:n},(_,i)=>1+i*.5),nid:1,hero:null,heroes:[]};
+  for(let i=0;i<n;i++)G.bases.push({id:i,kind:'castle',x:CASTLES[i].x,y:CASTLES[i].y,owner:i,hp:CASTLE_HP,max:CASTLE_HP,rings:[[],[],[]],houses:Array(12).fill(null)});
   for(let i=0;i<n;i++){const a=CASTLES[i],b=CASTLES[(i+1)%n];
-    G.bases.push({id:n+i,kind:'camp',x:a.x+(b.x-a.x)*.35,y:a.y+(b.y-a.y)*.35,owner:i,hp:CAMP_HP,max:CAMP_HP,rings:[0,0,0],houses:Array(12).fill(null)})}
+    G.bases.push({id:n+i,kind:'camp',x:a.x+(b.x-a.x)*.35,y:a.y+(b.y-a.y)*.35,owner:i,hp:CAMP_HP,max:CAMP_HP,rings:[[],[],[]],houses:Array(12).fill(null)})}
   makeObstacles();
   for(let i=0;i<n;i++){const c=CASTLES[i];spawn(i,'soldier',c.x-40,c.y+70);
     const h=spawn(i,i===me?heroType:HEROES[Math.random()*4|0],c.x+40,c.y+70);h.hero=true;h.hp*=HERO_HP_X;h.max=h.hp;G.heroes[i]=h}
   G.hero=G.heroes[me];
-  makeBackground();
+  makeBackground();buildShop();
 }
 function makeObstacles(){
   const n=G.n,area=W*H/(1800*1400),r=mulberry(7),roads=CASTLES.map((a,i)=>[a,CASTLES[(i+1)%n]]);
@@ -125,7 +144,7 @@ function makeBackground(){
   for(let i=0;i<500*n;i++){const k=r()*n|0,A=CASTLES[k],B=CASTLES[(k+1)%n],t=r(),px=A.x+(B.x-A.x)*t+(r()-.5)*40,py=A.y+(B.y-A.y)*t+(r()-.5)*40;
     g.fillStyle='#c9b176';g.fillRect(px,py,3,2)}
 }
-function spawn(team,type,x,y){const S=T[type];const u={id:G.nid++,team,type,x,y,hp:S.hp,max:S.hp,cd:0,order:null,hero:false,hidden:false,earn:0};G.units.push(u);return u}
+function spawn(team,type,x,y){const S=T[type];const u={id:G.nid++,team,type,x,y,hp:S.hp,max:S.hp,cd:0,order:null,hero:false,hidden:false,earn:0,tx:x,ty:y};G.units.push(u);return u}
 
 /* ---------- ekonomia i budowa ---------- */
 function homeBase(team){return G.bases.find(b=>b.owner===team&&b.kind==='castle')||G.bases.find(b=>b.owner===team)}
@@ -135,29 +154,31 @@ function heal(team){if(G.money[team]<COST.heal||(team===G.me&&G.healCd>0))return
   for(const u of G.units)if(u.team===team)u.hp=u.max;if(team===G.me)G.healCd=HEAL_CD;return true}
 function buildHouse(b,mat){const i=b.houses.indexOf(null),m=G.money[b.owner];if(i<0||m<COST[mat])return -1;
   G.money[b.owner]-=COST[mat];b.houses[i]={mat,hp:HOUSE_HP[mat],worker:null};return i}
-function buildRing(b){const k=b.rings.indexOf(0);if(k<0||G.money[b.owner]<COST.wall)return false;
-  G.money[b.owner]-=COST.wall;b.rings[k]=WALL_HP;return true}
+function buildRing(b){const k=b.rings.findIndex(r=>!r.length);if(k<0||G.money[b.owner]<COST.wall)return false;
+  G.money[b.owner]-=COST.wall;b.rings[k]=Array(segN(k)).fill(WALL_HP);return true}
 function releaseHouse(b,i){const h=b.houses[i];if(h&&h.worker){h.worker.hidden=false;const p=slotPos(b,i);h.worker.x=p.x;h.worker.y=p.y+16;h.worker=null}}
 function capture(b,team){
   for(let i=0;i<12;i++){releaseHouse(b,i);b.houses[i]=null}
-  const old=b.owner;b.rings=[0,0,0];b.owner=team;b.hp=b.max;if(G.selBase===b)G.selBase=null;
+  const old=b.owner;b.rings=[[],[],[]];b.owner=team;b.hp=b.max;if(G.selBase===b)G.selBase=null;if(G.aim===b)setAim(null);
   toast(b.owner===G.me?'Zdobyłeś '+(b.kind==='castle'?'zamek!':'obozowisko!'):TEAMS[team].n+' zdobywa '+(b.kind==='castle'?'zamek':'obozowisko'));
   if(old===G.me&&G.hero.hp>0&&!G.bases.some(b=>b.owner===G.me))toast('Nie masz już zamków. Odbij jakiś rycerzem!');
 }
 
 /* ---------- ruch i walka ---------- */
-// Mur wroga między jednostką a celem: ten, który jednostka spotka pierwszy (w obie strony).
+// Segment muru wroga między jednostką a celem: ten, który jednostka spotka pierwszy (w obie strony).
+// Przez dziurę po zburzonym segmencie można przejść.
 function blockingRing(u,tx,ty){let best=null,bd=1e9;
   for(const b of G.bases){if(b.owner===u.team)continue;
     const dt=hyp(tx-b.x,ty-b.y),du=hyp(u.x-b.x,u.y-b.y);
-    for(let k=0;k<3;k++){const R=RING_R[k],g=Math.abs(du-R);if(b.rings[k]>0&&(dt<R)!==(du<R)&&g<bd){bd=g;best={b,k}}}}
+    for(let k=0;k<3;k++){const R=RING_R[k],g=Math.abs(du-R);if(!b.rings[k].length||(dt<R)===(du<R)||g>=bd)continue;
+      const j=segAt(k,crossAng(b,R,u.x,u.y,tx,ty));if(b.rings[k][j]>0){bd=g;best={b,k,j}}}}
   return best}
 // Mur wroga nie przepuszcza w żadną stronę: jednostka wraca na swoją stronę muru.
 // Własne mury przepuszczają, inaczej wojsko nie wyjdzie z zamku.
 function keepOutOfWalls(u,ox,oy){
   for(const b of G.bases){if(b.owner===u.team)continue;
-    for(let k=0;k<3;k++){const R=RING_R[k];if(b.rings[k]<=0)continue;const inside=hyp(ox-b.x,oy-b.y)<R;
-      if(inside!==(hyp(u.x-b.x,u.y-b.y)<R)){const a=Math.atan2(u.y-b.y,u.x-b.x),r=inside?R-.5:R+.5;u.x=b.x+Math.cos(a)*r;u.y=b.y+Math.sin(a)*r}}}
+    for(let k=0;k<3;k++){const R=RING_R[k];if(!b.rings[k].length)continue;const inside=hyp(ox-b.x,oy-b.y)<R;
+      if(inside!==(hyp(u.x-b.x,u.y-b.y)<R)&&b.rings[k][segAt(k,crossAng(b,R,ox,oy,u.x,u.y))]>0){const a=Math.atan2(u.y-b.y,u.x-b.x),r=inside?R-.5:R+.5;u.x=b.x+Math.cos(a)*r;u.y=b.y+Math.sin(a)*r}}}
 }
 function moveU(u,dx,dy){
   const ox=u.x,oy=u.y;u.x+=dx;u.y+=dy;
@@ -170,9 +191,14 @@ function stepToward(u,x,y,dt){const dx=x-u.x,dy=y-u.y,d=hyp(dx,dy);if(d<1)return
 function findTarget(u,reach){
   const ranged=T[u.type].range>40;let best=null,bd=1e9;
   const cons=(t,d,bonus)=>{if(d<reach&&d-bonus<bd){bd=d-bonus;t.d=d;best=t}};
-  const ringT=r=>{const du=hyp(u.x-r.b.x,u.y-r.b.y),R=RING_R[r.k],a=Math.atan2(u.y-r.b.y,u.x-r.b.x);
-    cons({kind:'ring',b:r.b,k:r.k,x:r.b.x+Math.cos(a)*R,y:r.b.y+Math.sin(a)*R},Math.abs(du-R),0)};
-  for(const e of G.units){if(e.team===u.team||e.hidden||e.hp<=0)continue;const d=hyp(e.x-u.x,e.y-u.y)-6;if(d>=reach)continue;
+  // Cel to środek segmentu. Jednostka pod murem, gdziekolwiek wzdłuż segmentu, już go sięga.
+  const ringT=r=>{const du=hyp(u.x-r.b.x,u.y-r.b.y),R=RING_R[r.k],a=segAng(r.k,r.j),x=r.b.x+Math.cos(a)*R,y=r.b.y+Math.sin(a)*R;
+    cons({kind:'ring',b:r.b,k:r.k,j:r.j,x,y},Math.max(Math.abs(du-R),hyp(x-u.x,y-u.y)-36),0)};
+  if(T[u.type].wallsOnly){
+    for(const b of G.bases)if(b.owner!==u.team&&hyp(b.x-u.x,b.y-u.y)<RING_R[2]+reach){const r=blockingRing(u,b.x,b.y);if(r)ringT(r)}
+    if(u.order){const r=blockingRing(u,u.order.x,u.order.y);if(r)ringT(r)}
+    return best}
+  for(const e of G.units){if(e.team===u.team||e.hidden||e.hp<=0||T[e.type].unseen)continue;const d=hyp(e.x-u.x,e.y-u.y)-6;if(d>=reach)continue;
     const r=!ranged&&blockingRing(u,e.x,e.y);if(r)ringT(r);else cons({kind:'unit',e,x:e.x,y:e.y},d,30)}
   for(const b of G.bases){if(b.owner===u.team)continue;
     b.houses.forEach((h,i)=>{if(!h)return;const p=slotPos(b,i),d=hyp(p.x-u.x,p.y-u.y)-14;if(d>=reach)return;
@@ -185,13 +211,17 @@ function hit(u,t){
   if(S.range>40)G.arrows.push({x1:u.x,y1:u.y-S.h/2,x2:t.x,y2:t.y-(t.kind==='unit'?T[t.e.type].h/2:10),t:.15});
   if(t.kind==='unit'){t.e.hp-=S.dmg;if(t.e.hp<=0)t.e.hp=0}
   else if(t.kind==='house'){const h=t.b.houses[t.i];h.hp-=S.hits;if(h.hp<=0){releaseHouse(t.b,t.i);t.b.houses[t.i]=null}}
-  else if(t.kind==='ring'){t.b.rings[t.k]-=S.hits;if(t.b.rings[t.k]<=0)t.b.rings[t.k]=0}
+  else if(t.kind==='ring'){const r=t.b.rings[t.k];r[t.j]=Math.max(0,r[t.j]-S.hits)}
   else{t.b.hp-=S.hits;if(t.b.hp<=0)capture(t.b,u.team)}
 }
 function stepUnit(u,dt){
   const S=T[u.type];u.cd=Math.max(0,u.cd-dt);
-  if(u.type==='worker'){
-    u.earn+=dt;const per=u.hidden?EARN_IN:EARN_OUT;if(u.earn>=per){u.earn-=per;G.money[u.team]++}
+  if(S.civil){
+    if(u.type==='worker'){u.earn+=dt;const per=u.hidden?EARN_IN:EARN_OUT;if(u.earn>=per){u.earn-=per;G.money[u.team]++}}
+    // Pochodniarz stawia zgaszoną pochodnię co TORCH_GAP drogi, ale nie obok innej.
+    if(u.type==='torchman'&&hyp(u.x-u.tx,u.y-u.ty)>=TORCH_GAP){u.tx=u.x;u.ty=u.y;
+      if(!G.torches.some(t=>t.team===u.team&&hyp(t.x-u.x,t.y-u.y)<TORCH_GAP*.6))G.torches.push({x:u.x,y:u.y,team:u.team,lit:false})}
+    if(u.type==='lighter')for(const t of G.torches)if(!t.lit&&t.team===u.team&&hyp(t.x-u.x,t.y-u.y)<LIGHT_REACH)t.lit=true;
     if(!u.hidden&&u.order){
       if(u.order.house){const{b,i}=u.order.house,h=b.houses[i];
         if(!h||h.worker||b.owner!==u.team)u.order=null;
@@ -213,6 +243,35 @@ function separate(){
         a.x+=ex;a.y+=ey;b.x-=ex;b.y-=ey;keepOutOfWalls(a,ax,ay);keepOutOfWalls(b,bx,by)}}}
 }
 
+/* ---------- armata ---------- */
+const cannonPos=b=>({x:b.x+62,y:b.y+8});
+function fire(b,x,y){const c=cannonPos(b),d=hyp(x-b.x,y-b.y);
+  if(d>CANNON.range){toast('Za daleko');return false}
+  if(G.money[b.owner]<COST.cannon){toast('Za mało pieniędzy');return false}
+  G.money[b.owner]-=COST.cannon;
+  G.shots.push({b,team:b.owner,x1:c.x,y1:c.y-14,x2:x,y2:y,t:0,dur:Math.max(.4,hyp(x-c.x,y-c.y)/CANNON.speed)});
+  // W nocy miejsce, gdzie spadnie pocisk, świeci od wystrzału przez CANNON.flare sekund.
+  if(G.night)G.flares.push({x,y,team:b.owner,t:CANNON.flare});
+  return true}
+const shotPos=s=>{const p=Math.min(1,s.t/s.dur),d=hyp(s.x2-s.x1,s.y2-s.y1);
+  return{x:s.x1+(s.x2-s.x1)*p,y:s.y1+(s.y2-s.y1)*p-Math.sin(Math.PI*p)*Math.min(160,d*.3),p}};
+function stepShots(dt){
+  G.shots=G.shots.filter(s=>{s.t+=dt;if(s.t<s.dur)return true;
+    for(const e of G.units)if(e.team!==s.team&&!e.hidden&&hyp(e.x-s.x2,e.y-s.y2)<CANNON.blast)e.hp=Math.max(0,e.hp-CANNON.dmg);
+    G.booms.push({x:s.x2,y:s.y2,t:.5});return false});
+  G.booms=G.booms.filter(b=>(b.t-=dt)>0);G.flares=G.flares.filter(f=>(f.t-=dt)>0)}
+
+/* ---------- noc ---------- */
+// Źródła światła gracza team: zamki i obozowiska, latarnicy, zapalone pochodnie, flary i lecące pociski.
+function lights(team){const L=[];
+  for(const b of G.bases)if(b.owner===team)L.push({x:b.x,y:b.y-30,r:LIGHT.base});
+  for(const u of G.units)if(u.team===team&&!u.hidden&&T[u.type].light)L.push({x:u.x,y:u.y-20,r:T[u.type].light});
+  for(const t of G.torches)if(t.team===team&&t.lit)L.push({x:t.x,y:t.y-30,r:LIGHT.torch});
+  for(const f of G.flares)if(f.team===team)L.push({x:f.x,y:f.y,r:LIGHT.flare});
+  for(const s of G.shots)if(s.team===team){const p=shotPos(s);L.push({x:p.x,y:p.y,r:LIGHT.shell})}
+  return L}
+const isLit=(team,x,y)=>lights(team).some(l=>hyp(l.x-x,l.y-y)<l.r);
+
 /* ---------- komputer ---------- */
 function aiThink(team){
   const mine=G.units.filter(u=>u.team===team),workers=mine.filter(u=>u.type==='worker'),bs=G.bases.filter(b=>b.owner===team);
@@ -231,8 +290,10 @@ function aiThink(team){
 /* ---------- pętla ---------- */
 function update(dt){
   G.t+=dt;G.healCd=Math.max(0,G.healCd-dt);
+  // Co sekundę każdy zamek i obozowisko daje właścicielowi BASE_INCOME.
+  G.incomeT+=dt;while(G.incomeT>=1){G.incomeT--;for(const b of G.bases)G.money[b.owner]+=BASE_INCOME}
   for(const u of G.units)if(u.hp>0)stepUnit(u,dt);
-  separate();
+  separate();stepShots(dt);
   G.units=G.units.filter(u=>{if(u.hp>0)return true;
     if(u.hero)toast(u===G.hero?(G.bases.some(b=>b.owner===G.me)?'Twój rycerz zginął. Broń zamków!':'Twój rycerz zginął.'):'Bohater: '+TEAMS[u.team].n+' zginął');return false});
   G.sel=G.sel.filter(u=>u.hp>0&&!u.hidden);
@@ -255,6 +316,19 @@ function tinted(key,team){
   const c=document.createElement('canvas');c.width=im.width+4;c.height=im.height+4;const g=c.getContext('2d'),d=mk('#1b1b1b');
   for(const[x,y]of[[0,2],[4,2],[2,0],[2,4]])g.drawImage(d,x,y);g.drawImage(mk(TEAMS[team].c),2,2);return cache[k]=c}
 function sprite(key,team,x,y,h){const c=tinted(key,team),w=h*c.width/c.height;ctx.drawImage(c,x-w/2,y-h,w,h)}
+function plain(key,x,y,h){const im=IMG[key],w=h*im.width/im.height;ctx.drawImage(im,x-w/2,y-h,w,h)}
+function drawCannon(b){const{x,y}=cannonPos(b);ctx.lineWidth=3;ctx.strokeStyle='#222';
+  ctx.fillStyle='#444';ctx.save();ctx.translate(x,y-14);ctx.rotate(-.5);ctx.fillRect(-4,-7,34,14);ctx.strokeRect(-4,-7,34,14);ctx.restore();
+  ctx.fillStyle='#7a5230';ctx.beginPath();ctx.arc(x,y-8,9,0,7);ctx.fill();ctx.stroke()}
+// Ciemność: półprzezroczysta warstwa z wyciętymi kołami światła gracza.
+const fog=document.createElement('canvas'),fctx=fog.getContext('2d');
+function drawNight(){
+  if(fog.width!==cv.width||fog.height!==cv.height){fog.width=cv.width;fog.height=cv.height}
+  fctx.setTransform(1,0,0,1,0,0);fctx.globalCompositeOperation='source-over';fctx.fillStyle='rgba(8,10,30,.94)';fctx.fillRect(0,0,fog.width,fog.height);
+  fctx.setTransform(dpr,0,0,dpr,-cam.x*dpr,-cam.y*dpr);fctx.globalCompositeOperation='destination-out';
+  for(const l of lights(G.me)){const g=fctx.createRadialGradient(l.x,l.y,l.r*.55,l.x,l.y,l.r);g.addColorStop(0,'#000');g.addColorStop(1,'#0000');
+    fctx.fillStyle=g;fctx.beginPath();fctx.arc(l.x,l.y,l.r,0,7);fctx.fill()}
+  ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(fog,0,0);ctx.setTransform(dpr,0,0,dpr,-cam.x*dpr,-cam.y*dpr)}
 function bar(x,y,w,f,col){ctx.fillStyle='#222';ctx.fillRect(x-w/2-1,y-1,w+2,6);ctx.fillStyle=col;ctx.fillRect(x-w/2,y,w*Math.max(0,f),4)}
 function drawCastle(b){
   const T_=TEAMS[b.owner];ctx.lineWidth=3;ctx.strokeStyle='#222';ctx.lineJoin='round';ctx.fillStyle=T_.f;
@@ -299,27 +373,41 @@ function draw(){
   cam.x=vw>W?(W-vw)/2:Math.max(0,Math.min(W-vw,cam.x));cam.y=vh>H?(H-vh)/2:Math.max(0,Math.min(H-vh,cam.y));
   ctx.fillStyle='#4f8a3a';ctx.fillRect(0,0,vw,vh);
   ctx.translate(-cam.x,-cam.y);ctx.drawImage(bg,0,0);
-  for(const b of G.bases)for(let k=0;k<3;k++)if(b.rings[k]>0){ctx.strokeStyle=b.rings[k]<WALL_HP?'#b86a5a':'#8d8576';ctx.lineWidth=6;ctx.beginPath();ctx.arc(b.x,b.y,RING_R[k],0,7);ctx.stroke()}
-  const items=[];
+  for(const b of G.bases)for(let k=0;k<3;k++){const r=b.rings[k],n=r.length;ctx.lineWidth=6;
+    for(let j=0;j<n;j++)if(r[j]>0){ctx.strokeStyle=r[j]<WALL_HP?'#b86a5a':'#8d8576';ctx.beginPath();ctx.arc(b.x,b.y,RING_R[k],(j-.5)/n*2*Math.PI,(j+.5)/n*2*Math.PI);ctx.stroke()}}
+  // W nocy własne jednostki i pochodnie rysujemy nad ciemnością: gracz wie, gdzie są jego ludzie.
+  const items=[],over=[],mineOver=x=>G.night&&x.team===G.me;
   for(const o of G.obs)items.push({y:o.y,f:()=>o.k==='tree'?drawTree(o):drawMountain(o)});
   for(const b of G.bases){
     items.push({y:b.y,f:()=>{b.kind==='castle'?drawCastle(b):drawCamp(b);if(b.hp<b.max)bar(b.x,b.y+6,50,b.hp/b.max,'#d33')}});
     b.houses.forEach((hs,i)=>{if(hs)items.push({y:slotPos(b,i).y,f:()=>drawHouse(b,i)})});
-    for(let k=0;k<3;k++)if(b.rings[k]>0){const R=RING_R[k],n=Math.round(2*Math.PI*R/72);
-      for(let j=0;j<n;j++){const a=j/n*2*Math.PI,x=b.x+Math.cos(a)*R,y=b.y+Math.sin(a)*R;items.push({y,f:()=>{
+    for(let k=0;k<3;k++){const R=RING_R[k],r=b.rings[k];
+      for(let j=0;j<r.length;j++){if(r[j]<=0)continue;const a=segAng(k,j),x=b.x+Math.cos(a)*R,y=b.y+Math.sin(a)*R;items.push({y,f:()=>{
         const c=tinted('wall',b.owner),w=64,hh=w*c.height/c.width;ctx.fillStyle='#b9b2a3';ctx.fillRect(x-w/2+3,y-hh+4,w-6,hh-4);ctx.drawImage(c,x-w/2,y-hh+6,w,hh);
-        if(j===0&&b.rings[k]<WALL_HP)bar(x,y+6,40,b.rings[k]/WALL_HP,'#d33')}})}}
+        if(r[j]<WALL_HP)bar(x,y+6,40,r[j]/WALL_HP,'#d33')}})}}
   }
-  for(const u of G.units)if(!u.hidden)items.push({y:u.y,f:()=>drawUnit(u)});
+  for(const t of G.torches)if(t.team===G.me)(mineOver(t)?over:items).push({y:t.y,f:()=>plain(t.lit?'torchlit':'torch',t.x,t.y,t.lit?44:36)});
+  for(const s of G.shots)items.push({y:s.b.y+8,f:()=>drawCannon(s.b)});
+  if(G.aim)items.push({y:G.aim.y+8,f:()=>drawCannon(G.aim)});
+  for(const u of G.units)if(!u.hidden&&(u.team===G.me||!T[u.type].unseen))(mineOver(u)?over:items).push({y:u.y,f:()=>drawUnit(u)});
   items.sort((a,b)=>a.y-b.y);for(const it of items)it.f();
   ctx.strokeStyle='#5a3a1a';ctx.lineWidth=2;for(const a of G.arrows){ctx.beginPath();ctx.moveTo(a.x1,a.y1);ctx.lineTo(a.x2,a.y2);ctx.stroke()}
+  if(G.night)drawNight();
+  over.sort((a,b)=>a.y-b.y);for(const it of over)it.f();
+  for(const s of G.shots){const p=shotPos(s),q=shotPos({...s,t:s.t+.03}),c=IMG.torpedo,h=26,w=h*c.width/c.height;
+    // Rysunek torpedy leży ukośnie (głowica w prawo w dół), stąd obrót o -0,85 rad.
+    ctx.save();ctx.translate(p.x,p.y);ctx.rotate(Math.atan2(q.y-p.y,q.x-p.x)-.85);ctx.drawImage(c,-w/2,-h/2,w,h);ctx.restore()}
+  for(const b of G.booms){const f=1-b.t/.5;ctx.fillStyle=`rgba(255,${140-f*100|0},0,${1-f})`;ctx.beginPath();ctx.arc(b.x,b.y,CANNON.blast*(.4+.6*f),0,7);ctx.fill()}
+  if(G.aim){const a=IMG.aim,h=44,w=h*a.width/a.height,x=mouse.x+cam.x,y=mouse.y+cam.y;
+    ctx.globalAlpha=hyp(x-G.aim.x,y-G.aim.y)>CANNON.range?.35:1;ctx.drawImage(a,x-w/2,y-h/2,w,h);ctx.globalAlpha=1}
   if(G.selBase){const b=G.selBase;ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.setLineDash([8,6]);ctx.beginPath();ctx.ellipse(b.x,b.y+4,58,24,0,0,7);ctx.stroke();ctx.setLineDash([])}
   if(drag&&drag.moved){ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.strokeRect(drag.x0+cam.x,drag.y0+cam.y,drag.x1-drag.x0,drag.y1-drag.y0)}
 }
 
 /* ---------- wejście ---------- */
-let drag=null;
+let drag=null;const mouse={x:0,y:0};
 const world=e=>({x:e.clientX+cam.x,y:e.clientY+cam.y});
+function setAim(b){G.aim=b;cv.style.cursor=b?'none':'';if(b){G.sel=[];toast('Kliknij cel. Esc: anuluj')}}
 function houseAt(p,team){let r=null,bd=26;for(const b of G.bases)if(b.owner===team)b.houses.forEach((h,i)=>{if(!h)return;const q=slotPos(b,i),d=hyp(p.x-q.x,p.y-q.y-20);if(d<bd){bd=d;r={b,i}}});return r}
 function order(p){
   const list=G.sel,hs=houseAt(p,G.me),workers=list.filter(u=>u.type==='worker');
@@ -329,9 +417,10 @@ function order(p){
   list.forEach((u,n)=>{if(hs&&u.type==='worker')return;u.order={x:p.x+(n%4-1.5)*22,y:p.y+(n/4|0)*22}});
 }
 cv.addEventListener('mousedown',e=>{if(e.button!==0||!G||G.over)return;drag={x0:e.clientX,y0:e.clientY,x1:e.clientX,y1:e.clientY,moved:false}});
-window.addEventListener('mousemove',e=>{if(!drag)return;drag.x1=e.clientX;drag.y1=e.clientY;if(hyp(drag.x1-drag.x0,drag.y1-drag.y0)>6)drag.moved=true});
+window.addEventListener('mousemove',e=>{mouse.x=e.clientX;mouse.y=e.clientY;if(!drag)return;drag.x1=e.clientX;drag.y1=e.clientY;if(hyp(drag.x1-drag.x0,drag.y1-drag.y0)>6)drag.moved=true});
 window.addEventListener('mouseup',e=>{
   if(!drag||!G)return;const d=drag;drag=null;
+  if(G.aim){if(!d.moved&&(G.aim.owner!==G.me||fire(G.aim,e.clientX+cam.x,e.clientY+cam.y)))setAim(null);return}
   if(d.moved){const x0=Math.min(d.x0,d.x1)+cam.x,x1=Math.max(d.x0,d.x1)+cam.x,y0=Math.min(d.y0,d.y1)+cam.y,y1=Math.max(d.y0,d.y1)+cam.y;
     G.sel=G.units.filter(u=>u.team===G.me&&!u.hero&&!u.hidden&&u.x>=x0&&u.x<=x1&&u.y>=y0&&u.y<=y1);G.selBase=null;return}
   const p=world(e),own=G.units.find(u=>u.team===G.me&&!u.hero&&!u.hidden&&Math.abs(p.x-u.x)<14&&p.y>u.y-T[u.type].h&&p.y<u.y+8);
@@ -343,8 +432,8 @@ window.addEventListener('mouseup',e=>{
   if(b){G.selBase=b;G.sel=[];return}
   if(G.sel.length)order(p);else G.selBase=null;
 });
-cv.addEventListener('contextmenu',e=>{e.preventDefault();if(G&&!G.over&&G.sel.length)order(world(e))});
-window.addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=true;if(k.startsWith('arrow'))e.preventDefault();if(k==='escape'&&G){G.sel=[];G.selBase=null}});
+cv.addEventListener('contextmenu',e=>{e.preventDefault();if(G&&G.aim){setAim(null);return}if(G&&!G.over&&G.sel.length)order(world(e))});
+window.addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=true;if(k.startsWith('arrow'))e.preventDefault();if(k==='escape'&&G){G.sel=[];G.selBase=null;setAim(null)}});
 window.addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false});
 window.addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
 
@@ -352,20 +441,21 @@ window.addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
 let toastT=0;
 function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;clearTimeout(toastT);toastT=setTimeout(()=>t.style.opacity=0,2500)}
 function buildShop(){
-  $('shop').innerHTML=BUYABLE.map(k=>`<button class="b" data-buy="${k}"><img src="img/${k}.png" alt=""><span>${T[k].n}</span><i>${T[k].cost}</i></button>`).join('')+
+  $('shop').innerHTML=[...BUYABLE,...(G.night?NIGHT_UNITS:[])].map(k=>`<button class="b" data-buy="${k}"><img src="img/${k}.png" alt=""><span>${T[k].n}</span><i>${T[k].cost}</i></button>`).join('')+
     `<button class="b" data-heal="1"><img src="img/healer.png" alt=""><span>Leczenie</span><i>${COST.heal}</i></button>`}
 $('shop').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!G||G.over)return;
   if(b.dataset.buy)buy(G.me,b.dataset.buy);else if(b.dataset.heal)heal(G.me)});
 $('bp').addEventListener('click',e=>{const b=e.target.closest('button'),s=G&&G.selBase;if(!b||!s||s.owner!==G.me)return;
-  if(b.dataset.h)buildHouse(s,b.dataset.h);else if(b.dataset.w)buildRing(s)});
+  if(b.dataset.h)buildHouse(s,b.dataset.h);else if(b.dataset.w)buildRing(s);else if(b.dataset.cannon)setAim(s)});
 let bpKey='';
 function hud(){
   const m=G.money[G.me];$('money').textContent=m;$('lvl').textContent=G.level;
   for(const b of $('shop').children){const k=b.dataset.buy,c=k?T[k].cost:COST.heal;b.disabled=m<c||(!k&&G.healCd>0);
     if(!k)b.querySelector('span').textContent=G.healCd>0?'Leczenie '+Math.ceil(G.healCd)+' s':'Leczenie'}
   const s=G.selBase;let html='';
-  if(s&&s.owner===G.me){const n=s.houses.filter(Boolean).length,k=s.rings.indexOf(0),full=n>=12;
-    html=`<span><b>${s.kind==='castle'?'Zamek':'Obozowisko'}</b>: domki ${n}/12, mury ${s.rings.filter(r=>r>0).length}/3</span>`+
+  if(s&&s.owner===G.me){const n=s.houses.filter(Boolean).length,k=s.rings.findIndex(r=>!r.length),full=n>=12;
+    html=`<span><b>${s.kind==='castle'?'Zamek':'Obozowisko'}</b>: domki ${n}/12, mury ${s.rings.filter(r=>r.length).length}/3</span>`+
+      (s.kind==='castle'?`<button class="b" data-cannon="1" ${m<COST.cannon?'disabled':''}><img src="img/torpedo.png" alt=""><span>Armata</span><i>${COST.cannon}</i></button>`:'')+
       `<button class="b" data-h="straw" ${full||m<COST.straw?'disabled':''}><img src="img/house.png" alt="" style="background:#ecd36a;border-radius:6px"><span>Dom ze słomy</span><i>${COST.straw}</i></button>`+
       `<button class="b" data-h="wood" ${full||m<COST.wood?'disabled':''}><img src="img/house.png" alt="" style="background:#a2713f;border-radius:6px"><span>Dom z drewna</span><i>${COST.wood}</i></button>`+
       `<button class="b" data-w="1" ${k<0||m<COST.wall?'disabled':''}><img src="img/wall.png" alt=""><span>${k<0?'Mury gotowe':'Mur, poziom '+(k+1)}</span><i>${COST.wall}</i></button>`}
@@ -381,7 +471,7 @@ function frame(t){
   requestAnimationFrame(frame)}
 
 /* ---------- start ---------- */
-let pickC=0,pickH='soldier',pickL=1;
+let pickC=0,pickH='soldier',pickL=1,pickN=false;
 function startScreen(){
   const colors=()=>{pickC=Math.min(pickC,teamsFor(pickL)-1);
     $('colors').innerHTML=TEAMS.slice(0,teamsFor(pickL)).map((t,i)=>`<button class="col${i===pickC?' on':''}" data-c="${i}" style="background:${t.c}" title="${t.n}"></button>`).join('')};
@@ -390,14 +480,15 @@ function startScreen(){
   $('levels').onclick=e=>{const b=e.target.closest('button');if(!b)return;pickL=+b.dataset.l;[...$('levels').children].forEach(x=>x.classList.toggle('on',x===b));colors()};
   $('colors').onclick=e=>{const b=e.target.closest('button');if(!b)return;pickC=+b.dataset.c;[...$('colors').children].forEach(x=>x.classList.toggle('on',x===b))};
   $('heroes').onclick=e=>{const b=e.target.closest('button');if(!b)return;pickH=b.dataset.k;[...$('heroes').children].forEach(x=>x.classList.toggle('on',x===b))};
-  $('go').onclick=()=>{$('start').style.display='none';newGame(pickC,pickH,pickL);buildShop()};
-  $('next').onclick=()=>{$('end').style.display='none';newGame(G.me,pickH,G.level+1)};
+  $('time').onclick=e=>{const b=e.target.closest('button');if(!b)return;pickN=b.dataset.n==='1';[...$('time').children].forEach(x=>x.classList.toggle('on',x===b))};
+  $('go').onclick=()=>{$('start').style.display='none';newGame(pickC,pickH,pickL,pickN)};
+  $('next').onclick=()=>{$('end').style.display='none';newGame(G.me,pickH,G.level+1,pickN)};
 }
 function selfTest(){
   newGame(0,'knight',1);const a=(c,m)=>{if(!c)throw new Error('SELFTEST FAIL: '+m)};
   a(G.heroes.length===3&&G.units.filter(u=>u.hero).length===3,'every castle has a hero');
   const b=G.bases[1],u=spawn(0,'soldier',b.x-300,b.y);
-  a(!blockingRing(u,b.x,b.y),'no ring, no block');b.rings[0]=WALL_HP;a(blockingRing(u,b.x,b.y),'ring blocks outside unit');
+  a(!blockingRing(u,b.x,b.y),'no ring, no block');b.rings[0]=Array(segN(0)).fill(WALL_HP);a(blockingRing(u,b.x,b.y),'ring blocks outside unit');
   u.x=b.x-50;a(!blockingRing(u,b.x,b.y),'inside unit not blocked');
   a(blockingRing(u,b.x-300,b.y),'ring blocks inside unit going out');
   // Tłum pod murem: rozpychanie nie może wepchnąć jednostki do środka.
@@ -405,7 +496,34 @@ function selfTest(){
   a(hyp(p.x-b.x,p.y-b.y)>R&&hyp(q.x-b.x,q.y-b.y)>R,'crowd cannot push through wall');
   moveU(u,-200,0);a(hyp(u.x-b.x,u.y-b.y)<R,'wall stops unit going out');
   G.money[1]=100;a(buildHouse(b,'wood')===0&&G.money[1]===40,'house cost and slot');a(buildHouse(b,'wood')<0,'no money');
-  capture(b,0);a(b.owner===0&&b.rings[0]===0&&!b.houses[0],'capture clears');
+  capture(b,0);a(b.owner===0&&!b.rings[0].length&&!b.houses[0],'capture clears');
+  // Zburzony segment robi dziurę tylko w tym miejscu, reszta muru stoi.
+  newGame(0,'knight',1);{const c=G.bases[1],R=RING_R[0];c.rings[0]=Array(segN(0)).fill(WALL_HP);
+    const L=spawn(0,'soldier',c.x-300,c.y),U=spawn(0,'soldier',c.x,c.y-300);
+    const r=blockingRing(L,c.x,c.y);a(r&&r.j===segAt(0,Math.PI),'left unit meets left segment');
+    for(let i=0;i<WALL_HP;i++)hit(L,{kind:'ring',b:c,k:0,j:r.j});a(c.rings[0][r.j]===0,'segment destroyed');
+    a(c.rings[0].filter(h=>h>0).length===segN(0)-1,'only one segment destroyed');
+    a(!blockingRing(L,c.x,c.y),'gap lets unit through');a(blockingRing(U,c.x,c.y),'rest of ring still blocks');
+    L.x=c.x-R-2;moveU(L,10,0);a(hyp(L.x-c.x,L.y-c.y)<R,'unit walks through gap');
+    U.x=c.x;U.y=c.y-R-2;moveU(U,0,10);a(hyp(U.x-c.x,U.y-c.y)>R,'unit stopped by intact segment')}
+  // Noc: pochodniarz stawia pochodnie, zapalacz je zapala, zapalona pochodnia świeci.
+  newGame(0,'knight',1,true);{const t=spawn(0,'torchman',100,100);for(let i=0;i<40;i++){t.x+=10;stepUnit(t,.01)}
+    a(G.torches.length===3&&G.torches.every(x=>!x.lit),'torchman places unlit torches');
+    const tc=G.torches[0];a(!isLit(0,tc.x,tc.y-30),'unlit torch gives no light');
+    const l=spawn(0,'lighter',tc.x,tc.y);stepUnit(l,.01);a(tc.lit&&isLit(0,tc.x,tc.y-30),'lighter lights torch');
+    a(!isLit(1,tc.x,tc.y-30),'torch light is only for its owner');
+    a(isLit(0,G.bases[0].x,G.bases[0].y)&&!isLit(0,W/2,H/2),'own castle lit, the rest dark')}
+  // Armata: wybuch rani wrogów w promieniu, a w nocy cel świeci.
+  {const c=G.bases[0],e=spawn(1,'soldier',c.x+200,c.y),f=spawn(1,'soldier',c.x+400,c.y);G.money[0]=COST.cannon+10;
+    a(fire(c,e.x,e.y)&&G.money[0]===10,'cannon fires and costs');a(isLit(0,e.x,e.y),'night shot lights target');
+    for(let i=0;i<100;i++)stepShots(.05);a(e.hp===T.soldier.hp-CANNON.dmg&&f.hp===T.soldier.hp,'blast hurts only near target');
+    a(!fire(c,c.x+CANNON.range+50,c.y),'cannon range limit')}
+  // Kopacz: burzy segment muru, nie atakuje ludzi, a wrogowie go nie widzą.
+  newGame(0,'knight',1);{const c=G.bases[1];c.rings[0]=Array(segN(0)).fill(WALL_HP);
+    const k=spawn(0,'digger',c.x-RING_R[0]-4,c.y),e=spawn(1,'soldier',c.x-RING_R[0]-20,c.y);
+    k.order={x:c.x,y:c.y};const t=findTarget(k,120);a(t&&t.kind==='ring','digger targets wall, not soldier');
+    for(let i=0;i<WALL_HP/T.digger.hits;i++)hit(k,t);a(c.rings[0][t.j]===0,'digger breaks segment');
+    a(!findTarget(e,120)||findTarget(e,120).e!==k,'enemies do not see digger')}
   // Przegrana dopiero bez rycerza i bez wszystkich zamków i obozowisk.
   newGame(0,'knight',1);G.bases.forEach(b=>{if(b.owner===0)b.owner=1});update(.01);a(!G.over&&!G.elim[0],'no bases but hero alive: still playing');
   newGame(0,'knight',1);G.hero.hp=0;update(.01);a(!G.over&&!G.elim[0],'hero dead but bases left: still playing');
@@ -413,8 +531,10 @@ function selfTest(){
   newGame(0,'knight',1);G.heroes[1].hp=0;G.bases.forEach(b=>{if(b.owner===1)b.owner=2});update(.01);a(G.elim[1]&&!G.over,'computer team out without hero and bases');
   for(let lv=1;lv<=LEVELS;lv++){newGame(0,'knight',lv);a(G.n===lv+2&&G.bases.length===2*G.n,'level '+lv+' castles');
     a(CASTLES.every(c=>c.x-RING_R[2]>0&&c.x+RING_R[2]<W&&c.y-RING_R[2]>0&&c.y+RING_R[2]<H),'level '+lv+' walls inside map')}
+  newGame(0,'knight',1);G.bases[1].owner=0;G.money.fill(0);G.units=[];G.heroes.forEach(h=>h.hp=1);G.units.push(...G.heroes);
+  G.aiT.fill(1e9);update(.5);update(.6);a(G.money[0]===3&&G.money[1]===1&&G.money[2]===2,'income per castle and camp');
   $('end').style.display='none';console.log('SELFTEST OK');document.title='SELFTEST OK'}
-Promise.all(['soldier','knight','archer','strong','worker','house','wall','healer'].map(k=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>{IMG[k]=i;ok()};i.onerror=no;i.src='img/'+k+'.png'}))).then(()=>{
+Promise.all(['soldier','knight','archer','strong','worker','house','wall','healer','lantern','torchman','lighter','torch','torchlit','torpedo','aim','digger'].map(k=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>{IMG[k]=i;ok()};i.onerror=no;i.src='img/'+k+'.png'}))).then(()=>{
   resize();startScreen();requestAnimationFrame(frame);if(location.search.includes('selftest'))selfTest()});
 </script>
 </body>
